@@ -9,8 +9,11 @@ import com.hmdp.service.ISeckillVoucherService;
 import com.hmdp.service.IVoucherOrderService;
 import com.hmdp.utils.RedisIdWorker;
 import com.hmdp.utils.UserHolder;
+import org.jetbrains.annotations.NotNull;
+import org.springframework.aop.framework.AopContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 
@@ -51,24 +54,44 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         if(voucher.getStock()<1){
             return Result.fail("库存不足");
         }
+
+        Long userId = UserHolder.getUser().getId();
+        synchronized (userId.toString().intern()) {
+            //事务可能失效
+            //获取事务代理对象
+            IVoucherOrderService proxy = (IVoucherOrderService) AopContext.currentProxy();
+            return proxy.creatVoucherOrder(voucherId);
+        }
+    }
+
+    @Transactional
+    public Result creatVoucherOrder(Long voucherId) {
+        //6.一人一单
+        Long userId = UserHolder.getUser().getId();
+        //6.1查询订单
+        Long count = query().eq("user_id", userId).eq("voucher_id", voucherId).count();
+        //6.2判断是否存在
+        if (count>0){
+            //用户已经购买过
+            return Result.fail("用户购买过一次");
+        }
         //5.减扣库存
         boolean success = seckillVoucherService.update()
                 .setSql("stock=stock-1")
-                .eq("voucher_id", voucherId)
+                .eq("voucher_id", voucherId).gt("stock",0)  //gt是大于0
                 .update();
         if(!success){
             return Result.fail("库存不足");
         }
-
-        //6.创建订单
+        //7.创建订单
         VoucherOrder voucherOrder = new VoucherOrder();
-        //6.1创建订单ID
+        //7.1创建订单ID
         long order = redisIdWorker.nextId("order");
         voucherOrder.setId(order);
-        //6.2用户id
-        Long userId = UserHolder.getUser().getId();
+        //7.2用户id
+        //Long userId = UserHolder.getUser().getId();
         voucherOrder.setUserId(userId);
-        //6.3代金券id
+        //7.3代金券id
         voucherOrder.setVoucherId(voucherId);
         save(voucherOrder);
         return Result.ok(order);
