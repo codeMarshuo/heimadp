@@ -55,7 +55,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             return Result.fail("库存不足");
         }
 
+
         Long userId = UserHolder.getUser().getId();
+
         synchronized (userId.toString().intern()) {
             //事务可能失效
             //获取事务代理对象
